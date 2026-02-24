@@ -18,6 +18,16 @@ import com.github.benmanes.caffeine.jcache.configuration.CaffeineConfiguration;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 <%_ } _%>
+<%_ if (cacheProvider === 'hazelcast') { _%>
+import com.hazelcast.config.Config;
+import com.hazelcast.config.EvictionConfig;
+import com.hazelcast.config.EvictionPolicy;
+import com.hazelcast.config.ManagementCenterConfig;
+import com.hazelcast.config.MapConfig;
+import com.hazelcast.config.MaxSizePolicy;
+import com.hazelcast.core.Hazelcast;
+import com.hazelcast.core.HazelcastInstance;
+<%_ } _%>
 <%_ if (cacheProvider === 'redis') { _%>
 import java.net.URI;
 import org.redisson.Redisson;
@@ -41,8 +51,10 @@ import java.util.concurrent.TimeUnit;
 
 @Factory
 public class CacheConfiguration {
+<%_ if (cacheProvider !== 'hazelcast') { _%>
 
     private final javax.cache.configuration.Configuration<Object, Object> jcacheConfiguration;
+<%_ } _%>
 
     public CacheConfiguration(JHipsterProperties jHipsterProperties) {
         <%_ if (cacheProvider === 'ehcache') { _%>
@@ -98,6 +110,8 @@ public class CacheConfiguration {
         jcacheConfig.setStatisticsEnabled(true);
         jcacheConfig.setExpiryPolicyFactory(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.SECONDS, jHipsterProperties.getCache().getRedis().getExpiration())));
         jcacheConfiguration = RedissonConfiguration.fromInstance(Redisson.create(config), jcacheConfig);
+        <%_ } else if (cacheProvider === 'hazelcast') { _%>
+        // Hazelcast configuration is managed through HazelcastInstance
         <%_ } _%>
     }
 
@@ -111,6 +125,10 @@ public class CacheConfiguration {
                 null, applicationContext.getClassLoader(), new Properties());
         <%_ } else if (cacheProvider === 'redis') { _%>
         CacheManager cacheManager = Caching.getCachingProvider(applicationContext.getClassLoader()).getCacheManager();
+        <%_ } else if (cacheProvider === 'hazelcast') { _%>
+        CacheManager cacheManager = javax.cache.Caching.getCachingProvider(
+            com.hazelcast.cache.HazelcastCachingProvider.class.getName(),
+            applicationContext.getClassLoader()).getCacheManager();
         <%_ } _%>
         customizeCacheManager(cacheManager);
         return cacheManager;
@@ -136,6 +154,9 @@ public class CacheConfiguration {
         <%_ if (cacheProvider === 'redis') { _%>
         // jhipster-needle-redis-add-entry
         <%_ } _%>
+        <%_ if (cacheProvider === 'hazelcast') { _%>
+        // jhipster-needle-hazelcast-add-entry
+        <%_ } _%>
     }
 
     private void createCache(javax.cache.CacheManager cm, String cacheName) {
@@ -143,6 +164,25 @@ public class CacheConfiguration {
         if (cache != null) {
             cm.destroyCache(cacheName);
         }
+<%_ if (cacheProvider === 'hazelcast') { _%>
+        cm.createCache(cacheName, new javax.cache.configuration.MutableConfiguration<>());
+<%_ } else { _%>
         cm.createCache(cacheName, jcacheConfiguration);
+<%_ } _%>
     }
+<%_ if (cacheProvider === 'hazelcast') { _%>
+
+    @Singleton
+    public HazelcastInstance hazelcastInstance() {
+        Config config = new Config();
+        config.setInstanceName("<%=baseName%>");
+        config.getNetworkConfig().getJoin().getMulticastConfig().setEnabled(true);
+        config.getMapConfig("default")
+            .setEvictionConfig(new EvictionConfig()
+                .setEvictionPolicy(EvictionPolicy.LRU)
+                .setMaxSizePolicy(MaxSizePolicy.PER_NODE)
+                .setSize(100));
+        return Hazelcast.newHazelcastInstance(config);
+    }
+<%_ } _%>
 }
